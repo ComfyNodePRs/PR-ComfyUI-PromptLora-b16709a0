@@ -1,10 +1,13 @@
 [project]
 name = "comfyui-promptlora"
-version = "1.0.0"
+version = "1.0.1"
 description = "Prompt editor and visual LoRA manager for ComfyUI"
 requires-python = ">=3.9"
 dependencies = []
 license = "MIT"
+
+[project.urls]
+Repository = "https://github.com/dar06051990-oss/ComfyUI-PromptLora"
 
 [tool.comfy]
 PublisherId = "dar06051990-oss"

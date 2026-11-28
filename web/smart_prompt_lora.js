@@ -41,7 +41,7 @@ async function fetchLoras() {
 function syncNodeSize(node) {
     if (!node.size) return;
     const minSize = node.computeSize();
-    if (Math.abs(node.size[1] - minSize[1]) > 2) {
+    if (node.size[1] < minSize[1]) {
         node.setSize([node.size[0], minSize[1]]);
         node.setDirtyCanvas?.(true, true);
     }

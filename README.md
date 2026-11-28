@@ -11,6 +11,12 @@
 - View available LoRA metadata and edit activation text, preferred weight, and notes.
 - Apply selected LoRAs to the model and CLIP, then produce positive conditioning.
 
+## Changes in v1.0.1
+
+- Preserve manually resized node height when editing prompts or reopening workflows; expand only when additional space is required.
+- Cache LoRA metadata and trigger words in memory, invalidate entries when model or sidecar files change, and remove deleted files from the cache.
+- Scan LoRAs in a background thread to avoid blocking the ComfyUI server. The first opening builds the cache; subsequent openings reuse it until ComfyUI restarts.
+
 ## Installation
 
 1. Download the repository ZIP and extract it to `ComfyUI/custom_nodes/ComfyUI-PromptLora/`, or clone the repository into `ComfyUI/custom_nodes/`.

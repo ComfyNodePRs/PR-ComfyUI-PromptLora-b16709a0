@@ -123,37 +123,78 @@ def _find_preview_url(filename, full_path):
             return "/promptlora/preview?name=" + quote(filename, safe="")
     return ""
 
+# _PROMPTLORA_METADATA_CACHE_V1
+import asyncio
+import threading
+
+_PROMPTLORA_METADATA_CACHE = {}
+_PROMPTLORA_LIST_LOCK = threading.Lock()
+_PROMPTLORA_SIDECARS = (".metadata.json", ".civitai.info", ".json", ".sq_lora.json")
+
+
+def _promptlora_stat_signature(path):
+    try:
+        stat = os.stat(path)
+        return (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+    except OSError:
+        return None
+
+
+def _promptlora_cached_metadata(full_path, model_signature):
+    base_path = os.path.splitext(full_path)[0]
+    signature = (model_signature,) + tuple(
+        _promptlora_stat_signature(base_path + suffix)
+        for suffix in _PROMPTLORA_SIDECARS
+    )
+    cached = _PROMPTLORA_METADATA_CACHE.get(full_path)
+    if cached is not None and cached[0] == signature:
+        return cached[1], cached[2]
+    metadata = _read_lora_metadata(full_path)
+    tags = _trigger_words(metadata)
+    _PROMPTLORA_METADATA_CACHE[full_path] = (signature, metadata, tags)
+    return metadata, tags
+
+
+def _promptlora_build_list():
+    # Serialize scans so overlapping manager requests share one cache.
+    with _PROMPTLORA_LIST_LOCK:
+        results = []
+        seen = set()
+        filenames = folder_paths.get_filename_list("loras")
+        for filename in sorted(filenames, key=str.lower):
+            if not filename.lower().endswith(".safetensors"):
+                continue
+            full_path = folder_paths.get_full_path("loras", filename)
+            if not full_path:
+                continue
+            model_signature = _promptlora_stat_signature(full_path)
+            if model_signature is None or not os.path.isfile(full_path):
+                continue
+            seen.add(full_path)
+            metadata, tags = _promptlora_cached_metadata(full_path, model_signature)
+            results.append({
+                "name": filename, "title": Path(filename).stem,
+                "category": _extract_category(filename), "tags": tags,
+                "preview_url": _find_preview_url(filename, full_path),
+                "mtime": model_signature[0] / 1_000_000_000,
+                "file_size": round(model_signature[2] / (1024 * 1024), 2),
+                "raw_meta": metadata,
+            })
+        for path in list(_PROMPTLORA_METADATA_CACHE):
+            if path not in seen:
+                del _PROMPTLORA_METADATA_CACHE[path]
+        return results
+
+
 @PromptServer.instance.routes.get("/promptlora/loras")
 async def smart_prompt_lora_list(request):
-    results = []
     try:
-        filenames = folder_paths.get_filename_list("loras")
+        results = await asyncio.to_thread(_promptlora_build_list)
+        return web.json_response({"loras": results})
     except Exception as exc:
+        LOGGER.exception("Failed to list LoRAs")
         return web.json_response({"error": f"Error: {exc}"}, status=500)
 
-    for filename in sorted(filenames, key=str.lower):
-        if not filename.lower().endswith(".safetensors"): continue
-        full_path = folder_paths.get_full_path("loras", filename)
-        if not full_path or not os.path.isfile(full_path): continue
-        
-        metadata = _read_lora_metadata(full_path)
-        tags = _trigger_words(metadata)
-        
-        try: 
-            mtime = os.path.getmtime(full_path)
-            size_mb = os.path.getsize(full_path) / (1024 * 1024)
-        except OSError: 
-            mtime = 0.0
-            size_mb = 0.0
-            
-        results.append({
-            "name": filename, "title": Path(filename).stem,
-            "category": _extract_category(filename), "tags": tags,
-            "preview_url": _find_preview_url(filename, full_path),
-            "mtime": mtime, "file_size": round(size_mb, 2),
-            "raw_meta": metadata 
-        })
-    return web.json_response({"loras": results})
 
 @PromptServer.instance.routes.post("/promptlora/save_metadata")
 async def smart_prompt_lora_save_metadata(request):
